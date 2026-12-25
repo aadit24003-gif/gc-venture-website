@@ -14,8 +14,10 @@ interface Props {
   product?: string;
   formId?: string;
   heading?: string;
+  /** Pre-select rent or buy. Also set by ?deal=buy in the URL. */
+  deal?: 'rent' | 'buy' | 'either';
 }
-const { variant = 'full', city, category, product, formId = 'quote-form', heading } = Astro.props;
+const { variant = 'full', city, category, product, formId = 'quote-form', heading, deal = 'rent' } = Astro.props;
 
 const equipment = [
   { v: 'laptops', l: 'Laptops', i: 'laptop' },
@@ -25,7 +27,17 @@ const equipment = [
   { v: 'servers', l: 'Servers', i: 'server' },
   { v: 'routers', l: 'Routers and Wi-Fi', i: 'router' },
   { v: 'phones', l: 'Mobile phones', i: 'smartphone' },
+  { v: 'headsets', l: 'Headsets and webcams', i: 'headset' },
+  { v: 'printers', l: 'Printers', i: 'printer' },
+  { v: 'ups', l: 'UPS and power backup', i: 'battery-charging' },
+  { v: 'displays', l: 'TVs and displays', i: 'tv' },
+  { v: 'network-cctv', l: 'Network and CCTV setup', i: 'cctv' },
   { v: 'other', l: 'Other', i: 'package' },
+];
+const deals = [
+  { v: 'rent', l: 'Rent' },
+  { v: 'buy', l: 'Buy outright' },
+  { v: 'either', l: 'Not sure, compare both' },
 ];
 const catToEquip: Record<string, string> = { other: 'other' };
 const preEquip = category ? catToEquip[category] ?? category : undefined;
@@ -38,6 +50,7 @@ const compact = variant === 'compact';
   id={formId}
   action={FORM_ENDPOINT}
   method="post"
+  enctype="multipart/form-data"
   novalidate
   data-enquiry
   data-form-type="quote"
@@ -56,6 +69,20 @@ const compact = variant === 'compact';
   <input type="hidden" name="product_slug" value="" data-product-slug />
   <input type="hidden" name="config_choice" value="" data-config-choice />
   <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off" /></label></div>
+
+  {compact ? <input type="hidden" name="deal_type" value={deal} /> : (
+    <fieldset class="block">
+      <legend class="h4">Rent or buy?</legend>
+      <div class="seg" role="radiogroup" aria-label="Rent or buy">
+        {deals.map((d) => (
+          <>
+            <input type="radio" name="deal_type" id={`${formId}-deal-${d.v}`} value={d.v} checked={deal === d.v} data-deal />
+            <label for={`${formId}-deal-${d.v}`}>{d.l}</label>
+          </>
+        ))}
+      </div>
+    </fieldset>
+  )}
 
   {!compact && (
     <fieldset class="block">
@@ -77,7 +104,7 @@ const compact = variant === 'compact';
     <div class="field">
       <label for={`${formId}-qty`}>Quantity <span class="req" aria-hidden="true">*</span></label>
       <input class="input" type="number" inputmode="numeric" min="1" max="100000" id={`${formId}-qty`} name="quantity" required data-qty />
-      <span class="hint">Laptop rentals start at 10 units.</span>
+      <span class="hint" data-qty-hint data-rent-text="Laptop rentals start at 10 units." data-buy-text="Total units across all items is fine.">{deal === 'buy' ? 'Total units across all items is fine.' : 'Laptop rentals start at 10 units.'}</span>
     </div>
     <div class="field">
       <label for={`${formId}-city`}>Delivery city <span class="req" aria-hidden="true">*</span></label>
@@ -89,7 +116,7 @@ const compact = variant === 'compact';
     </div>
     {!compact && (
       <>
-        <div class="field">
+        <div class="field" data-rent-only hidden={deal === 'buy'}>
           <label for={`${formId}-dur`}>Rental duration</label>
           <select class="select" id={`${formId}-dur`} name="duration">
             <option value="">Choose a duration</option>
@@ -117,12 +144,17 @@ const compact = variant === 'compact';
           <textarea class="textarea" id={`${formId}-software`} name="software" placeholder="e.g. Windows 11 Pro, Office 365, VPN client"></textarea>
         </div>
         <div class="field">
-          <label for={`${formId}-budget`}>Budget per device per month</label>
-          <input class="input" type="text" id={`${formId}-budget`} name="budget" placeholder="Optional" />
+          <label for={`${formId}-budget`}>Budget</label>
+          <input class="input" type="text" id={`${formId}-budget`} name="budget" placeholder="Per device per month, or total" />
         </div>
         <div class="field">
           <label for={`${formId}-extra`}>Anything else</label>
           <textarea class="textarea" id={`${formId}-extra`} name="message"></textarea>
+        </div>
+        <div class="field span-2">
+          <label for={`${formId}-boq`}>Bill of quantities or RFQ</label>
+          <input class="input file" type="file" id={`${formId}-boq`} name="attachment" accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png" />
+          <span class="hint">Excel, CSV, PDF or a photo, under 5 MB. We price it line by line.</span>
         </div>
       </div>
     </details>

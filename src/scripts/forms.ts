@@ -63,6 +63,11 @@ function prefill(form: HTMLFormElement) {
     if (t) t.value = 'enterprise';
     if (qtyEl && !qtyEl.value) qtyEl.placeholder = 'e.g. 100';
   }
+  const deal = q.get('deal');
+  if (deal && ['rent', 'buy', 'either'].includes(deal)) {
+    const r = form.querySelector<HTMLInputElement>(`input[data-deal][value="${deal}"]`);
+    if (r) r.checked = true;
+  }
   const product = q.get('product');
   const ps = form.querySelector<HTMLInputElement>('[data-product-slug]');
   if (product && ps) ps.value = product;
@@ -88,8 +93,20 @@ function prefill(form: HTMLFormElement) {
   }
 }
 
+/** Rental-only fields (duration) hide when the buyer picks "Buy outright". */
+function syncDeal(form: HTMLFormElement) {
+  const picked = form.querySelector<HTMLInputElement>('input[data-deal]:checked')?.value;
+  if (!picked) return;
+  const buying = picked === 'buy';
+  form.querySelectorAll<HTMLElement>('[data-rent-only]').forEach((el) => (el.hidden = buying));
+  const hint = form.querySelector<HTMLElement>('[data-qty-hint]');
+  if (hint) hint.textContent = (buying ? hint.dataset.buyText : hint.dataset.rentText) ?? hint.textContent;
+}
+
 function init(form: HTMLFormElement) {
   prefill(form);
+  syncDeal(form);
+  form.querySelectorAll<HTMLInputElement>('input[data-deal]').forEach((r) => r.addEventListener('change', () => syncDeal(form)));
   // form_start: the first time someone types or chooses something in this form (once per page view).
   // Only the form type is sent, never what was typed.
   const started = () => {
@@ -99,7 +116,7 @@ function init(form: HTMLFormElement) {
   };
   form.addEventListener('input', started);
   form.addEventListener('change', started);
-  const fields = () => [...form.querySelectorAll<Field>('input:not([type=hidden]):not([type=checkbox]):not([name=website]), select, textarea')];
+  const fields = () => [...form.querySelectorAll<Field>('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([name=website]), select, textarea')];
   fields().forEach((f) => {
     f.addEventListener('blur', () => { if (f.value || f.hasAttribute('data-touched')) setError(f, check(f)); f.setAttribute('data-touched', ''); });
     f.addEventListener('input', () => { if (f.closest('[data-invalid]')) setError(f, check(f)); });
@@ -154,6 +171,7 @@ function init(form: HTMLFormElement) {
       track(form.dataset.formType === 'support' ? 'support_submit' : 'generate_lead', {
         form_type: form.dataset.formType,
         enquiry_type: (form.querySelector<HTMLInputElement>('[data-enquiry-type]')?.value) ?? undefined,
+        deal_type: (form.querySelector<HTMLInputElement>('input[name="deal_type"]:checked, input[type=hidden][name="deal_type"]')?.value) ?? undefined,
       });
     } catch (err) {
       if (fail) { fail.hidden = false; fail.focus?.(); }

@@ -103,7 +103,10 @@ if ($type === 'quote') {
     if ($data['city'] === '') $errors[] = 'City is required.';
     if (!ctype_digit($data['quantity']) || (int) $data['quantity'] < 1) $errors[] = 'Quantity must be a whole number.';
     $equipment = array_slice(array_map(fn ($e) => oneLine(mb_substr(strip_tags((string) $e), 0, 40)), (array) ($_POST['equipment'] ?? [])), 0, 12);
+    $deal = field('deal_type', 10);
+    $deal = in_array($deal, ['rent', 'buy', 'either'], true) ? $deal : 'rent';
     $details = [
+        'Rent or buy'   => ['rent' => 'Rent', 'buy' => 'Buy outright', 'either' => 'Compare rent and buy'][$deal],
         'Enquiry type'  => field('enquiry_type', 20) === 'enterprise' ? 'Enterprise / bulk' : 'Standard',
         'Equipment'     => implode(', ', $equipment),
         'Product'       => oneLine(field('product', 160)) ?: oneLine(field('product_slug', 160)),
@@ -128,26 +131,37 @@ if ($errors) {
     respond(false, 422, implode(' ', $errors));
 }
 
-// Attachment (support only)
+// Attachment: a photo/PDF on support requests; a BoQ or RFQ (also Excel/CSV) on quote requests.
 $attachment = null;
-if ($type === 'support' && isset($_FILES['attachment']) && $_FILES['attachment']['error'] !== UPLOAD_ERR_NO_FILE) {
+if (isset($_FILES['attachment']) && $_FILES['attachment']['error'] !== UPLOAD_ERR_NO_FILE) {
     $f = $_FILES['attachment'];
+    $allowed = $type === 'quote' ? $config['allowed_mime_quote'] : $config['allowed_mime'];
+    $hint = $type === 'quote'
+        ? 'Attachment must be an Excel, CSV, PDF, JPG or PNG file under 5 MB.'
+        : 'Attachment must be a JPG, PNG or PDF under 5 MB.';
     if ($f['error'] !== UPLOAD_ERR_OK || $f['size'] > $config['max_upload_bytes']) {
-        respond(false, 422, 'Attachment must be a JPG, PNG or PDF under 5 MB.');
+        respond(false, 422, $hint);
     }
     $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']) ?: '';
-    if (!in_array($mime, $config['allowed_mime'], true)) {
-        respond(false, 422, 'Attachment must be a JPG, PNG or PDF under 5 MB.');
+    $clientExt = strtolower((string) pathinfo((string) $f['name'], PATHINFO_EXTENSION));
+    // finfo reports some .xlsx files as a generic zip; accept that only when the name says xlsx.
+    if ($type === 'quote' && $mime === 'application/zip' && $clientExt === 'xlsx') {
+        $mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     }
-    $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'application/pdf' => 'pdf'][$mime];
-    $attachment = ['name' => 'attachment.' . $ext, 'mime' => $mime, 'data' => file_get_contents($f['tmp_name'])];
+    if ($type === 'quote' && $mime === 'text/plain' && $clientExt === 'csv') {
+        $mime = 'text/csv';
+    }
+    if (!isset($allowed[$mime])) {
+        respond(false, 422, $hint);
+    }
+    $attachment = ['name' => 'attachment.' . $allowed[$mime], 'mime' => $mime, 'data' => file_get_contents($f['tmp_name'])];
 }
 
 // ── Compose email ─────────────────────────────────────────
 $source = oneLine(field('source_page', 200));
 $subject = $type === 'support'
     ? sprintf('Support request: %s (%s)', $details['Issue type'] ?: 'General', $data['company'])
-    : sprintf('%s quote: %s x %s, %s (%s)', $details['Enquiry type'], $data['quantity'], $details['Equipment'] ?: ($details['Product'] ?: 'equipment'), $data['city'], $data['company']);
+    : sprintf('%s%s quote: %s x %s, %s (%s)', $deal === 'buy' ? 'PURCHASE ' : ($deal === 'either' ? 'Rent-or-buy ' : ''), $details['Enquiry type'], $data['quantity'], $details['Equipment'] ?: ($details['Product'] ?: 'equipment'), $data['city'], $data['company']);
 
 $lines = [
     'Name: ' . $data['name'],
@@ -185,11 +199,20 @@ $to = implode(', ', $config['recipients'][$type]);
 $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
 $sent = @mail($to, $encodedSubject, $body, implode("\r\n", $headers));
 
+// Keep a copy of any BoQ/attachment next to the CSV, so it survives a failed email.
+$savedFile = '';
+if ($attachment) {
+    $upDir = dirname($config['log_file']) . '/uploads';
+    if (!is_dir($upDir)) @mkdir($upDir, 0750, true);
+    $savedFile = date('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '-' . $attachment['name'];
+    if (@file_put_contents($upDir . '/' . $savedFile, $attachment['data']) === false) $savedFile = 'SAVE FAILED';
+}
+
 // CSV backup (formula-injection safe)
 $row = array_map(
     fn ($v) => preg_match('/^[=+\-@]/', (string) $v) ? "'" . $v : $v,
     [date('c'), $type, $data['name'], $data['company'], $data['email'], $data['phone'], $data['city'], $data['quantity'],
-     json_encode($details, JSON_UNESCAPED_UNICODE), $data['message'], $source, $sent ? 'emailed' : 'EMAIL FAILED']
+     json_encode($details, JSON_UNESCAPED_UNICODE), $data['message'], $source, $sent ? 'emailed' : 'EMAIL FAILED', $savedFile]
 );
 $logDir = dirname($config['log_file']);
 if (!is_dir($logDir)) @mkdir($logDir, 0750, true);
