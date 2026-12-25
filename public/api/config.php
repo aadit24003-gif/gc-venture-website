@@ -23,7 +23,15 @@ return [
 
     // Attachments (support form)
     'max_upload_bytes'  => 5 * 1024 * 1024,
-    'allowed_mime'      => ['image/jpeg', 'image/png', 'application/pdf'],
+    // mime => saved extension
+    'allowed_mime'      => ['image/jpeg' => 'jpg', 'image/png' => 'png', 'application/pdf' => 'pdf'],
+    // Quote forms also take a bill of quantities / RFQ as a spreadsheet
+    'allowed_mime_quote' => [
+        'image/jpeg' => 'jpg', 'image/png' => 'png', 'application/pdf' => 'pdf',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+        'application/vnd.ms-excel' => 'xls',
+        'text/csv' => 'csv',
+    ],
 
     // Every submission is also appended here, so no lead is lost if email fails.
     // Directory is protected by api/data/.htaccess. Move outside public_html if your host allows.
